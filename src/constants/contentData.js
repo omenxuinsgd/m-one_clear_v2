@@ -1,0 +1,130 @@
+import { 
+  Shield, 
+  Search, 
+  Terminal, 
+  AlertTriangle, 
+  Fingerprint, 
+  Bug, 
+  Zap, 
+  Cloud, 
+  Network, 
+  Newspaper,
+  Barcode,
+  ClipboardType,
+  Printer,
+  Signature,
+  Hand,
+  Nfc
+} from 'lucide-react';
+
+export const CONTENT_DATA = [
+  { 
+    id: 0, 
+    short: "FINGERPRINT_442", 
+    title: "Fingerprint 4-4-2", 
+    subtitle: "SCAN 4 JARI KANAN, 4 KIRI, 2 JEMPOL", 
+    description: "Memaksimalkan efisiensi Enrollment melalui pemindaian 4-4-2 yang presisi. Sistem ini mendukung Matching 1:1 untuk verifikasi identitas instan, serta Matching 1:N (Identification) untuk pencarian data masif dalam basis data biometrik yang kompleks secara real-time.", 
+    bgType: 'matrix', 
+    tag: "Manual Testing", 
+    // Icon: Shield,
+    Icon: Fingerprint, 
+    status: "Sistem Sidik Jari",
+    image: "https://i.pinimg.com/originals/49/8e/01/498e01faaf88bee2ca08a0f2acf8c7e1.gif" 
+  },
+  { 
+    id: 1, 
+    short: "DOKUMEN_SCANNER", 
+    title: "Document Scanner", 
+    subtitle: "LAYANAN PEMINDAIAN DOKUMEN A4", 
+    description: "Transformasi dokumen fisik ke format digital secara instan. Dilengkapi teknologi OCR mutakhir untuk ekstraksi teks otomatis serta kemudahan untuk pembacaan Barcode/QRCode.", 
+    bgType: 'grid', 
+    tag: "Automated Scanning", 
+    Icon: Search, 
+    status: "Sistem Pemindai Dokumen A4",
+    image: "https://cdn.theatlantic.com/thumbor/0szuc7ZyNPJh-NW-T6mFGi5CFUo=/0x0:1000x562/960x540/media/img/mt/2024/02/generative_ai/original.gif" 
+  },
+  { 
+    id: 2, 
+    short: "PASSPORT_SCANNER", 
+    title: "Passport Scanner", 
+    subtitle: "EKSTRAKSI DATA PASSPORT BERSTANDAR ICAO", 
+    description: "pengambilan data dari zona MRZ dan chip RFID paspor secara akurat mendukung standar ICAO. Dilengkapi teknologi pemindaian multispektral untuk memvalidasi fitur keamanan paspor dan memastikan integritas data identitas pemegang dokumen.", 
+    bgType: 'pulse', 
+    tag: "Security Audit", 
+    status: "Sistem Pemindai Dokumen Passport",
+    Icon: Newspaper, 
+    image: "https://img1.picmix.com/output/stamp/normal/1/6/2/6/1496261_1151a.gif" 
+  },
+  { 
+    id: 3, 
+    short: "BARCODE_SCANNER", 
+    title: "Barcode Scanner", 
+    subtitle: "PEMBACA BARCODE 1D/2D & QRCODE", 
+    description: "Tingkatkan produktivitas dengan teknologi pemindaian barcode 1D dan 2D (QR Code) yang responsif. Mampu membaca kode yang rusak atau buram dengan cepat untuk efisiensi manajemen inventaris dan transaksi.", 
+    bgType: 'matrix', 
+    tag: "Human Defense", 
+    Icon: Barcode, 
+    status: "Sistem Pemindai Barcode",
+    image: "https://images.squarespace-cdn.com/content/v1/6203d38de5cb48175d574ea6/b3bfa771-4df1-4aa1-bb08-f43621b8c638/NationalBarcodeDay-BarcodesScan.gif" 
+  },
+  { 
+    id: 4, 
+    short: "OCR_SCANNER", 
+    title: "OCR Scanner", 
+    subtitle: "EKSTRAKSI TEKS & DATA DIGITAL", 
+    description: "Konversikan dokumen statis menjadi data digital yang dinamis. Teknologi OCR kami mengenali karakter dari berbagai jenis font dan dokumen secara akurat, memungkinkan pencarian teks otomatis dan pemrosesan data tanpa input manual.", 
+    bgType: 'grid', 
+    tag: "Evidence Recovery", 
+    Icon: ClipboardType, 
+    status: "Sistem Pengenalan Karakter Optik",
+    image: "https://pdfocr.orpalis.com/img/content/Visual_header_home.gif" 
+  },
+  { 
+    id: 5, 
+    short: "THERMAL_PRINTER", 
+    title: "Thermal Printer", 
+    subtitle: "PENCETAKAN STRUK TANPA TINTA", 
+    description: "Integrasikan sistem dengan pencetakan otomatis melalui koneksi yang stabil. Dirancang untuk durabilitas tinggi dalam mencetak barcode, QR code, hingga manifes pengiriman secara presisi di berbagai kondisi operasional.", 
+    bgType: 'pulse', 
+    tag: "Threat Intel", 
+    Icon: Printer, 
+    status: "Sistem Pencetakan Thermal",
+    image: "https://www.kunalespot.com/wp-content/uploads/2024/05/animat-printer-color.gif" 
+  },
+  { 
+    id: 6, 
+    short: "SIGN_PAD", 
+    title: "Sign Pad", 
+    subtitle: "Digital Signature & Authentication", 
+    description: "Tangkap tanda tangan digital dengan akurasi tekanan dan kemiringan yang presisi. Menjamin integritas dokumen elektronik Anda melalui teknologi enkripsi yang aman, memberikan kekuatan hukum yang setara dengan tanda tangan di atas kertas.", 
+    bgType: 'matrix', 
+    tag: "Rapid Response", 
+    Icon: Signature, 
+    status: "Sistem Tanda Tangan Digital",
+    image: "https://cdn.dribbble.com/userupload/6433280/file/original-c03ccf0d80b4f6295f6d275508b4d4db.gif" 
+  },
+  { 
+    id: 7, 
+    short: "PALM_VEIN", 
+    title: "Palm Vein", 
+    subtitle: "OTENTIKASI BIOMETRIK TELAPAK TANGAN TANPA SENTUH", 
+    description: "Teknologi otentikasi mutakhir yang memetakan pola pembuluh darah telapak tangan. Karena pola vena berada di dalam tubuh, sistem ini menawarkan tingkat keamanan tertinggi yang mustahil dipalsukan, memberikan perlindungan maksimal untuk akses aset paling kritis", 
+    bgType: 'grid', 
+    tag: "Infrastructure", 
+    Icon: Hand, 
+    status: "Sistem Biometrik Palm Vein",
+    image: "https://assets.rebelmouse.io/eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJleHBpcmVzX2F0IjoxNzc1OTgwMzQ1LCJpbWFnZSI6Imh0dHBzOi8vbWVkaWEucmJsLm1zL2ltYWdlP3U9JTJGbWVkaWElMkYxMHNSRlA2VzUyaGhXVSUyRmdpcGh5LmdpZiZobz1odHRwcyUzQSUyRiUyRm1lZGlhLmdpcGh5LmNvbSZzPTk3NCZoPTQwZTRiODAwZDVjYmYyNmNhODU2MzE4OWE1ZTg2YTM4ZTg1NDUwNjY2MmI4ZmQzNDg3MzRhYzE0MDEzYWRhYmImc2l6ZT05ODB4JmM9MTY0MDgwNjE3NSJ9.vlcTj42LCgIQXDONpkXx2Ry5VBWUIBQvCDUf_1Z-smE/img.jpg" 
+  },
+  { 
+    id: 8, 
+    short: "Face_Recognition", 
+    title: "Face Recognition", 
+    subtitle: "INTERAKSI NIRKABEL INSTAN BERBASIS NFC", 
+    description: "Sederhanakan transaksi dan manajemen akses dengan teknologi Near Field Communication (NFC). Memungkinkan pertukaran data nirkabel yang aman untuk sistem pembayaran cashless, kontrol akses gedung, hingga verifikasi identitas secara real-time.", 
+    bgType: 'pulse', 
+    tag: "Perimeter Sec", 
+    Icon: Nfc, 
+    status: "Sistem Pengenalan Wajah",
+    image: "https://i.pinimg.com/originals/7c/d5/3d/7cd53d36d121d839da9600ca055b01db.gif" 
+  }
+];
