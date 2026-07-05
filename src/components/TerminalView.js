@@ -356,10 +356,10 @@ const TerminalView = (props) => {
           { id: 'identification', label: 'Identification', type: 'verify' },
           { id: 'data', label: 'Data Records', type: 'data' }
         ]
-      : isPassportScanner 
+      : isPassportScanner
         ? [
           { id: 'passport_control', label: 'Validation Control', type: 'control' },
-          { id: 'passport_reader', label: 'Chip Reader', type: 'reader' },
+          // { id: 'passport_reader', label: 'Chip Reader', type: 'reader' },
           { id: 'passport_ocr', label: 'OCR Extraction', type: 'ocr' }
         ]
         : isPrinter 

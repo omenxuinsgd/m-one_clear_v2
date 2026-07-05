@@ -20,7 +20,7 @@ import {
   Zap,
   RefreshCcw,
   Video,
-  VideoOff, X
+  VideoOff, X, CheckCircle  
 } from 'lucide-react';
 
 /**
@@ -37,6 +37,20 @@ const PassportScannerModule = ({ data, activeTab: propActiveTab }) => {
 
   // State navigasi tab output internal
   const [outputTab, setOutputTab] = useState('image'); 
+
+  const [isDataComplete, setIsDataComplete] = useState(false);
+  const [processingStatus, setProcessingStatus] = useState('');
+  
+  
+  // Tambahkan state untuk deteksi dokumen berulang
+  const [isDocumentDetected, setIsDocumentDetected] = useState(false);
+  const [lastDocumentData, setLastDocumentData] = useState(null);
+  const [pollingInterval, setPollingInterval] = useState(null);
+  const [isPollingActive, setIsPollingActive] = useState(false);
+  // Tambahkan state untuk debugging
+  const [pollingAttempts, setPollingAttempts] = useState(0);
+  const [lastCheckTime, setLastCheckTime] = useState(null);
+  const [lastDocumentHash, setLastDocumentHash] = useState(null);
 
   const [toast, setToast] = useState({ show: false, message: "", type: "success" });
     
@@ -65,6 +79,14 @@ const PassportScannerModule = ({ data, activeTab: propActiveTab }) => {
   const resultCanvasRef = useRef(null);
   const cameraIntervalRef = useRef(null);
 
+  // Tambahkan refs untuk state yang digunakan di interval
+  const isScannerActiveRef = useRef(isScannerActive);
+  const isDocumentDetectedRef = useRef(isDocumentDetected);
+  const isDataCompleteRef = useRef(isDataComplete);
+  const pollingAttemptsRef = useRef(pollingAttempts);
+  const lastDocumentHashRef = useRef(lastDocumentHash);
+  const lastCheckTimeRef = useRef(lastCheckTime);
+
   const [bacData, setBacData] = useState({
     docNumber: "", birthDate: "", expiryDate: "" 
   });
@@ -73,29 +95,97 @@ const PassportScannerModule = ({ data, activeTab: propActiveTab }) => {
                      bacData.birthDate.trim().length === 6 && 
                      bacData.expiryDate.trim().length === 6;
 
-  useEffect(() => {
-    if (propActiveTab) {
-      const tabId = propActiveTab === 'passport_control' ? 'control' : propActiveTab.replace('passport_', '');
-      setActiveTab(tabId);
+  // useEffect(() => {
+  //   if (propActiveTab) {
+  //     const tabId = propActiveTab === 'passport_control' ? 'control' : propActiveTab.replace('passport_', '');
+  //     setActiveTab(tabId);
       
-      if (tabId !== 'ocr') {
-        stopCamera();
-      }
+  //     if (tabId !== 'ocr') {
+  //       stopCamera();
+  //     }
 
-      setIsSentExecuted(false);
-      setCapturedImages(null);
-      setMrzOutput("");
-      setDgOutput("");
-      setReaderOutput("");
-      setOcrResultJson(null);
-      setOutputTab('image');
+  //     setIsSentExecuted(false);
+  //     setCapturedImages(null);
+  //     setMrzOutput("");
+  //     setDgOutput("");
+  //     setReaderOutput("");
+  //     setOcrResultJson(null);
+  //     setOutputTab('image');
+  //   }
+  // }, [propActiveTab]);
+
+  useEffect(() => {
+  if (propActiveTab) {
+    const tabId = propActiveTab === 'passport_control' ? 'control' : propActiveTab.replace('passport_', '');
+    setActiveTab(tabId);
+    
+    if (tabId !== 'ocr') {
+      stopCamera();
     }
-  }, [propActiveTab]);
+
+    // Reset semua state
+    setIsSentExecuted(false);
+    setCapturedImages(null);
+    setMrzOutput("");
+    setDgOutput("");
+    setReaderOutput("");
+    setOcrResultJson(null);
+    setOutputTab('image');
+    setIsProcessing(false);
+    setIsScannerActive(false);
+    setDataStatus({ images: false, mrz: false, dg: false });
+    setIsDataComplete(false);
+    setProcessingStatus('');
+  }
+}, [propActiveTab]);
 
   // --- SINKRONISASI LOG KE SIDEBAR ---
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('scanner:logs-sync', { detail: logs }));
   }, [logs]);
+
+  // Cleanup polling saat komponen unmount atau tab berubah
+useEffect(() => {
+  return () => {
+    if (pollingInterval) {
+      clearInterval(pollingInterval);
+    }
+    setIsPollingActive(false);
+  };
+}, [pollingInterval]);
+
+// Reset polling saat tab berubah (selain control)
+useEffect(() => {
+  if (activeTab !== 'control' && pollingInterval) {
+    stopDocumentPolling();
+  }
+}, [activeTab]);
+
+// // Tambahkan useEffect untuk logging status data lengkap
+// useEffect(() => {
+//   if (isDataComplete) {
+//     addLog(`📊 Data extraction COMPLETE. Polling still active for document changes.`, "success");
+//   }
+// }, [isDataComplete]);
+// Update refs setiap kali state berubah
+useEffect(() => {
+  isScannerActiveRef.current = isScannerActive;
+}, [isScannerActive]);
+
+useEffect(() => {
+  isDocumentDetectedRef.current = isDocumentDetected;
+}, [isDocumentDetected]);
+useEffect(() => {
+  pollingAttemptsRef.current = pollingAttempts;
+}, [pollingAttempts]);
+
+useEffect(() => {
+  lastDocumentHashRef.current = lastDocumentHash;
+}, [lastDocumentHash]);
+
+useEffect(() => {
+  lastCheckTimeRef.current = lastCheckTime;
+}, [lastCheckTime]);
 
   const addLog = (msg, type = "info") => {
     const timestamp = new Date().toLocaleTimeString();
@@ -215,48 +305,439 @@ const PassportScannerModule = ({ data, activeTab: propActiveTab }) => {
   /**
    * INTEGRASI THALLES SCANNER T10K
    */
+  // const handleStartScanner = async () => {
+  //   try {
+  //     if (activeTab === 'control') {
+  //       // T10K Scanner Start
+  //       await fetch(`${baseUrl}/api/scanner_t10k/scanner_start`);
+  //       setIsScannerActive(true);
+  //       showToast("Scanner T10K Aktif", "success");
+  //       addLog("T10K Scanner Hardware Started.", "success");
+  //     } else {
+  //       // NFC Service Start
+  //       const res = await fetch(`${baseUrl}/api/nfc/start`);
+  //       const msg = await res.text();
+  //       setIsScannerActive(true);
+  //       showToast("Layanan NFC Aktif", "success");
+  //       addLog(`NFC Service Started: ${msg}`, "success");
+  //     }
+  //   } catch (err) {
+  //     showToast("Gagal Memulai Perangkat", "error");
+  //     addLog("Failed to start hardware service.", "error");
+  //   }
+  // };
+
   const handleStartScanner = async () => {
-    try {
-      if (activeTab === 'control') {
-        // T10K Scanner Start
-        await fetch(`${baseUrl}/api/scanner_t10k/scanner_start`);
-        setIsScannerActive(true);
-        showToast("Scanner T10K Aktif", "success");
-        addLog("T10K Scanner Hardware Started.", "success");
-      } else {
-        // NFC Service Start
-        const res = await fetch(`${baseUrl}/api/nfc/start`);
-        const msg = await res.text();
-        setIsScannerActive(true);
-        showToast("Layanan NFC Aktif", "success");
-        addLog(`NFC Service Started: ${msg}`, "success");
-      }
-    } catch (err) {
-      showToast("Gagal Memulai Perangkat", "error");
-      addLog("Failed to start hardware service.", "error");
+  try {
+    if (activeTab === 'control') {
+      // T10K Scanner Start
+      await fetch(`${baseUrl}/api/scanner_t10k/scanner_start`);
+      setIsScannerActive(true);
+      showToast("Scanner T10K Aktif", "success");
+      addLog("T10K Scanner Hardware Started.", "success");
+      
+      // === MULAI POLLING DETEKSI DOKUMEN ===
+      startDocumentPolling();
+      
+      // Tunggu state terupdate
+      setTimeout(() => {
+        // Panggil fungsi tanpa pengecekan isScannerActive di dalamnya
+        executeT10KSequence();
+      }, 500);
+      
+    } else {
+      // NFC Service Start
+      const res = await fetch(`${baseUrl}/api/nfc/start`);
+      const msg = await res.text();
+      setIsScannerActive(true);
+      showToast("Layanan NFC Aktif", "success");
+      addLog(`NFC Service Started: ${msg}`, "success");
     }
-  };
+  } catch (err) {
+    showToast("Gagal Memulai Perangkat", "error");
+    addLog("Failed to start hardware service.", "error");
+  }
+};
+
+/**
+ * Fungsi untuk mendeteksi keberadaan dokumen
+ * Menggunakan pendekatan alternatif: coba ambil gambar RGB
+ * Jika berhasil dapat gambar (tidak error), berarti ada dokumen
+ */
+const checkDocumentPresence = async () => {
+  try {
+    const timestamp = Date.now();
+    addLog(`[DEBUG] Checking document presence... (attempt ${pollingAttempts + 1})`, "info");
+    
+    // Pendekatan 1: Coba ambil gambar RGB dengan timeout pendek
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3000);
+    
+    const res = await fetch(`${baseUrl}/api/scanner_t10k/Img_rgb?ts=${timestamp}`, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' }
+    });
+    
+    clearTimeout(timeoutId);
+    
+    if (res.ok) {
+      // Coba cek apakah response adalah gambar (bukan error)
+      const contentType = res.headers.get('content-type');
+      if (contentType && contentType.includes('image')) {
+        addLog(`[DEBUG] Document detected! (content-type: ${contentType})`, "success");
+        return true;
+      }
+      
+      // Jika bukan gambar, coba parse sebagai JSON
+      try {
+        const data = await res.json();
+        // Jika response memiliki property yang menunjukkan tidak ada dokumen
+        if (data.status === 'no_document' || data.error) {
+          addLog(`[DEBUG] No document: ${data.status || data.error}`, "info");
+          return false;
+        }
+        // Jika ada data, anggap ada dokumen
+        if (data && Object.keys(data).length > 0) {
+          addLog(`[DEBUG] Document data found: ${Object.keys(data).join(', ')}`, "success");
+          return true;
+        }
+      } catch (parseErr) {
+        // Jika tidak bisa parse JSON, tapi response ok, anggap ada dokumen
+        addLog(`[DEBUG] Response OK (non-JSON), assuming document present`, "success");
+        return true;
+      }
+    }
+    
+    // Pendekatan 2: Coba cek MRZ data
+    addLog(`[DEBUG] RGB check failed (${res.status}), trying MRZ check...`, "info");
+    const mrzRes = await fetch(`${baseUrl}/api/scanner_t10k/Data_mrz_ocr`, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' }
+    });
+    
+    if (mrzRes.ok) {
+      const mrzData = await mrzRes.json();
+      if (mrzData && Object.keys(mrzData).length > 0) {
+        addLog(`[DEBUG] MRZ data found, document present`, "success");
+        return true;
+      }
+    }
+    
+    addLog(`[DEBUG] No document detected (RGB: ${res.status}, MRZ: ${mrzRes.status})`, "info");
+    return false;
+    
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      addLog(`[DEBUG] Document check timeout - assuming no document`, "info");
+    } else {
+      addLog(`[DEBUG] Error checking document: ${err.message}`, "error");
+    }
+    return false;
+  }
+};
+
+const startDocumentPolling = () => {
+  // Bersihkan interval lama jika ada
+  if (pollingInterval) {
+    clearInterval(pollingInterval);
+    setPollingInterval(null);
+  }
+  
+  // Reset state polling
+  setIsPollingActive(true);
+  setPollingAttempts(0);
+  setLastDocumentHash(null);
+  setLastDocumentData(null);
+  setIsDocumentDetected(false);
+  
+  // Reset refs
+  pollingAttemptsRef.current = 0;
+  lastDocumentHashRef.current = null;
+  isDocumentDetectedRef.current = false;
+  isDataCompleteRef.current = false;
+  
+  addLog("🔄 Starting document polling (every 10 seconds)", "success");
+  
+  // Lakukan pengecekan pertama kali setelah delay singkat
+  setTimeout(() => {
+    performDocumentCheck();
+  }, 1000);
+  
+  // Set interval setiap 10 detik
+  const interval = setInterval(() => {
+    performDocumentCheck();
+  }, 10000);
+  
+  setPollingInterval(interval);
+};
+
+/**
+ * Fungsi utama untuk melakukan pengecekan dokumen
+ * Menggunakan useRef untuk menghindari masalah closure
+ */
+const performDocumentCheck = async () => {
+  // Gunakan ref untuk mendapatkan nilai terbaru
+  const scannerActive = isScannerActiveRef.current;
+  const docDetected = isDocumentDetectedRef.current;
+  const dataComplete = isDataCompleteRef.current;
+  const currentAttempt = pollingAttemptsRef.current + 1;
+  
+  if (!scannerActive) {
+    addLog(`[DEBUG] ⏹️ Scanner not active, skipping check`, "info");
+    return;
+  }
+  
+  setPollingAttempts(currentAttempt);
+  const currentTime = new Date().toLocaleTimeString();
+  setLastCheckTime(currentTime);
+  
+  addLog(`[DEBUG] 🔍 Performing document check #${currentAttempt} at ${currentTime}`, "info");
+  
+  // Cek keberadaan dokumen
+  const documentPresent = await checkDocumentPresence();
+  
+  addLog(`[DEBUG] 📊 Document present: ${documentPresent}, current state: ${docDetected}`, "info");
+  
+  if (documentPresent) {
+    // Dokumen terdeteksi
+    if (!docDetected) {
+      // Dokumen baru terdeteksi
+      addLog("✅✅✅ DOKUMEN BARU TERDETEKSI! ✅✅✅", "success");
+      setIsDocumentDetected(true);
+      showToast("📄 Dokumen Terdeteksi!", "success");
+      
+      // Reset data status
+      setDataStatus({ images: false, mrz: false, dg: false });
+      setIsDataComplete(false);
+      
+      // Eksekusi pengambilan data
+      executeT10KSequence();
+    } else {
+      // Dokumen masih ada, cek apakah dokumen berbeda
+      // HANYA jika data belum lengkap, lakukan pengecekan perbedaan
+      if (!dataComplete) {
+        try {
+          // Ambil data MRZ terbaru untuk perbandingan
+          const mrzRes = await fetch(`${baseUrl}/api/scanner_t10k/Data_mrz_ocr`);
+          if (mrzRes.ok) {
+            const currentData = await mrzRes.json();
+            const currentHash = JSON.stringify(currentData);
+            const lastHash = lastDocumentHashRef.current;
+            
+            addLog(`[DEBUG] 📝 Hash comparison: current=${currentHash.substring(0, 20)}..., last=${lastHash ? lastHash.substring(0, 20) : 'null'}`, "info");
+            
+            if (currentHash !== lastHash && lastHash !== null) {
+              addLog("🔄🔄🔄 DOKUMEN BERBEDA TERDETEKSI! 🔄🔄🔄", "success");
+              showToast("📄 Dokumen Berbeda!", "success");
+              
+              setCapturedImages(null);
+              setMrzOutput("");
+              setDgOutput("");
+              setDataStatus({ images: false, mrz: false, dg: false });
+              setIsDataComplete(false);
+              
+              executeT10KSequence();
+            }
+            
+            setLastDocumentHash(currentHash);
+            setLastDocumentData(currentData);
+          }
+        } catch (err) {
+          addLog(`[DEBUG] Error checking document difference: ${err.message}`, "error");
+        }
+      } else {
+        // Data sudah lengkap, hanya log status
+        addLog(`[DEBUG] ✅ Data already complete, skipping re-execution`, "info");
+      }
+    }
+  } else {
+    // Dokumen tidak terdeteksi
+    if (docDetected) {
+      // Dokumen sebelumnya ada, sekarang hilang
+      addLog("❌❌❌ DOKUMEN DIHILANGKAN! ❌❌❌", "error");
+      showToast("📄 Dokumen Dihilangkan", "info");
+      
+      setIsDocumentDetected(false);
+      setIsDataComplete(false);
+      setDataStatus({ images: false, mrz: false, dg: false });
+      setLastDocumentData(null);
+      setLastDocumentHash(null);
+      setCapturedImages(null);
+      setMrzOutput("");
+      setDgOutput("");
+    } else {
+      addLog(`[DEBUG] ℹ️ No document detected (already absent)`, "info");
+    }
+  }
+};
+
+/**
+ * Hentikan polling
+ */
+const stopDocumentPolling = () => {
+  if (pollingInterval) {
+    clearInterval(pollingInterval);
+    setPollingInterval(null);
+  }
+  setIsPollingActive(false);
+  setIsDocumentDetected(false);
+  setLastDocumentData(null);
+};
+
+const executeT10KSequence = () => {
+  addLog(`🔄 [EXECUTE] Starting T10K sequence at ${new Date().toLocaleTimeString()}`, "info");
+  // Langsung panggil fungsi internal tanpa pengecekan isScannerActive
+  executeShowImagesT10K();
+  
+  // Jeda untuk mengambil gambar
+  setTimeout(() => {
+    executeGetMrzT10K();
+    executeGetDgT10K();
+  }, 2000);
+};
+
+// Tambahkan state untuk tracking progress
+const [dataStatus, setDataStatus] = useState({
+  images: false,
+  mrz: false,
+  dg: false
+});
+
+const checkDataCompletion = (type) => {
+  setDataStatus(prev => {
+    const newStatus = { ...prev, [type]: true };
+    
+    // Cek apakah semua data sudah lengkap
+    if (newStatus.images && newStatus.mrz && newStatus.dg) {
+      setIsDataComplete(true);
+      setProcessingStatus('Semua Data Berhasil Diambil ✓');
+      showToast("Proses Ekstraksi Data Selesai", "success");
+      addLog("All T10K data extraction complete.", "success");
+      setIsProcessing(false);
+      
+      // Reset data status untuk deteksi dokumen berikutnya
+      setTimeout(() => {
+        setDataStatus({ images: false, mrz: false, dg: false });
+      }, 1000);
+    }
+    
+    return newStatus;
+  });
+};
+
+/**
+ * Fungsi internal untuk mengambil gambar (tanpa pengecekan state)
+ */
+const executeShowImagesT10K = () => {
+  setIsProcessing(true);
+  setOutputTab('image');
+  const ts = Date.now();
+
+  showToast("Mengambil Gambar Spektral...", "success");
+  addLog("Requesting multispectral images from T10K...", "info");
+
+  const images = [
+    { id: 'nfc', label: 'Image NFC', url: `${baseUrl}/api/scanner_t10k/Img_nfc?ts=${ts}` },
+    { id: 'uv', label: 'Image UV', url: `${baseUrl}/api/scanner_t10k/Img_uv?ts=${ts}`, delay: 500 },
+    { id: 'ocr', label: 'Image OCR', url: `${baseUrl}/api/scanner_t10k/Img_ocr?ts=${ts}`, delay: 1000 },
+    { id: 'rgb', label: 'Image RGB1', url: `${baseUrl}/api/scanner_t10k/Img_rgb?ts=${ts}`, delay: 1500 }
+  ];
+
+  setCapturedImages([]);
+
+  images.forEach((img, idx) => {
+    setTimeout(() => {
+      setCapturedImages(prev => [...(prev || []), img]);
+      if (idx === images.length - 1) {
+        addLog("All T10K spectral images acquired.", "success");
+        window.dispatchEvent(new CustomEvent('terminal:update-preview', { detail: images[3].url }));
+        // Tandai gambar selesai
+        checkDataCompletion('images');
+      }
+    }, img.delay || 0);
+  });
+};
+
+/**
+ * Fungsi internal untuk mengambil MRZ (tanpa pengecekan state)
+ */
+const executeGetMrzT10K = async () => {
+  try {
+    const res = await fetch(`${baseUrl}/api/scanner_t10k/Data_mrz_ocr`);
+    const json = await res.json();
+    setMrzOutput(JSON.stringify(json, null, 2));
+    addLog("T10K MRZ Data Extracted.", "success");
+    checkDataCompletion('mrz');
+  } catch (err) {
+    addLog("Failed to load T10K MRZ data.", "error");
+  }
+};
+
+/**
+ * Fungsi internal untuk mengambil DG (tanpa pengecekan state)
+ */
+const executeGetDgT10K = async () => {
+  try {
+    const res = await fetch(`${baseUrl}/api/scanner_t10k/Data_mrz_nfc`);
+    const json = await res.json();
+    setDgOutput(JSON.stringify(json, null, 2));
+    addLog("T10K DG (NFC) Data Extracted.", "success");
+    checkDataCompletion('dg');
+  } catch (err) {
+    addLog("Failed to load T10K DG data.", "error");
+  }
+};
+
+  // const handleStopScanner = async () => {
+  //   try {
+  //     if (activeTab === 'control') {
+  //       // T10K Scanner Finish
+  //       await fetch(`${baseUrl}/api/scanner_t10k/scanner_finish`);
+  //       setIsScannerActive(false);
+  //       setIsProcessing(false);
+  //       addLog("T10K Scanner Hardware Finished.", "error");
+  //     } else {
+  //       // NFC Service Stop
+  //       const res = await fetch(`${baseUrl}/api/nfc/stop`);
+  //       const msg = await res.text();
+  //       setIsScannerActive(false);
+  //       setIsProcessing(false);
+  //       addLog(`NFC Service Stopped: ${msg}`, "error");
+  //     }
+  //   } catch (err) {
+  //     addLog("Failed to stop hardware service.", "error");
+  //   }
+  // };
 
   const handleStopScanner = async () => {
-    try {
-      if (activeTab === 'control') {
-        // T10K Scanner Finish
-        await fetch(`${baseUrl}/api/scanner_t10k/scanner_finish`);
-        setIsScannerActive(false);
-        setIsProcessing(false);
-        addLog("T10K Scanner Hardware Finished.", "error");
-      } else {
-        // NFC Service Stop
-        const res = await fetch(`${baseUrl}/api/nfc/stop`);
-        const msg = await res.text();
-        setIsScannerActive(false);
-        setIsProcessing(false);
-        addLog(`NFC Service Stopped: ${msg}`, "error");
-      }
-    } catch (err) {
-      addLog("Failed to stop hardware service.", "error");
+  try {
+    // Hentikan polling terlebih dahulu
+    stopDocumentPolling();
+    
+    if (activeTab === 'control') {
+      await fetch(`${baseUrl}/api/scanner_t10k/scanner_finish`);
+      setIsScannerActive(false);
+      setIsProcessing(false);
+      // Reset status data
+      setDataStatus({ images: false, mrz: false, dg: false });
+      setIsDataComplete(false);
+      setProcessingStatus('');
+      setCapturedImages(null);
+      setMrzOutput("");
+      setDgOutput("");
+      addLog("T10K Scanner Hardware Finished.", "error");
+    } else {
+      const res = await fetch(`${baseUrl}/api/nfc/stop`);
+      const msg = await res.text();
+      setIsScannerActive(false);
+      setIsProcessing(false);
+      addLog(`NFC Service Stopped: ${msg}`, "error");
     }
-  };
+  } catch (err) {
+    addLog("Failed to stop hardware service.", "error");
+  }
+};
 
   /**
    * handleShowImagesScanner (T10K Integration)
@@ -292,6 +773,8 @@ const PassportScannerModule = ({ data, activeTab: propActiveTab }) => {
         }
       }, img.delay || 0);
     });
+
+    // checkAllDataComplete();
   };
 
   /**
@@ -310,6 +793,8 @@ const PassportScannerModule = ({ data, activeTab: propActiveTab }) => {
       addLog("Failed to load T10K MRZ data.", "error");
     }
     setIsProcessing(false);
+
+    // checkAllDataComplete();
   };
 
   /**
@@ -328,6 +813,8 @@ const PassportScannerModule = ({ data, activeTab: propActiveTab }) => {
       addLog("Failed to load T10K DG data.", "error");
     }
     setIsProcessing(false);
+
+    // checkAllDataComplete();
   };
 
   /**
@@ -346,6 +833,19 @@ const PassportScannerModule = ({ data, activeTab: propActiveTab }) => {
     } catch (err) {
       addLog("Failed to get MRZ from NFC.", "error");
     } finally {
+      setIsProcessing(false);
+    }
+
+    checkAllDataComplete();
+  };
+
+  // Fungsi pengecekan kelengkapan data
+  const checkAllDataComplete = () => {
+    if (capturedImages && capturedImages.length > 0 && mrzOutput && dgOutput) {
+      setIsDataComplete(true);
+      setProcessingStatus('Semua Data Berhasil Diambil ✓');
+      showToast("Proses Ekstraksi Data Selesai", "success");
+      addLog("All T10K data extraction complete.", "success");
       setIsProcessing(false);
     }
   };
@@ -509,9 +1009,67 @@ const PassportScannerModule = ({ data, activeTab: propActiveTab }) => {
               <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-3 font-mono">
                  {activeTab === 'control' ? (
                    <>
-                     <button onClick={handleShowImagesT10K} disabled={isProcessing || !isScannerActive} className="py-2.5 font-black text-[16px] uppercase transition-all flex items-center justify-center gap-2 rounded-sm border-2 bg-zinc-950 text-emerald-500 border-emerald-500 hover:bg-emerald-500/10 active:scale-95 disabled:opacity-20"><Camera size={18} /> GET IMAGES</button>
+                     {/* <button onClick={handleShowImagesT10K} disabled={isProcessing || !isScannerActive} className="py-2.5 font-black text-[16px] uppercase transition-all flex items-center justify-center gap-2 rounded-sm border-2 bg-zinc-950 text-emerald-500 border-emerald-500 hover:bg-emerald-500/10 active:scale-95 disabled:opacity-20"><Camera size={18} /> GET IMAGES</button>
                      <button onClick={handleGetMrzT10K} disabled={isProcessing || !isScannerActive} className="py-2.5 font-black text-[16px] uppercase transition-all flex items-center justify-center gap-2 rounded-sm border-2 bg-zinc-950 text-emerald-500 border-emerald-500 hover:bg-emerald-500/10 active:scale-95 disabled:opacity-20"><Scan size={18} /> GET MRZ INFO</button>
-                     <button onClick={handleGetDgT10K} disabled={isProcessing || !isScannerActive} className="py-2.5 font-black text-[16px] uppercase transition-all flex items-center justify-center gap-2 rounded-sm border-2 bg-zinc-950 text-emerald-500 border-emerald-500 hover:bg-emerald-500/10 active:scale-95 disabled:opacity-20"><Database size={18} /> GET DG INFO</button>
+                     <button onClick={handleGetDgT10K} disabled={isProcessing || !isScannerActive} className="py-2.5 font-black text-[16px] uppercase transition-all flex items-center justify-center gap-2 rounded-sm border-2 bg-zinc-950 text-emerald-500 border-emerald-500 hover:bg-emerald-500/10 active:scale-95 disabled:opacity-20"><Database size={18} /> GET DG INFO</button> */}
+
+       {/* TARUH INDIKATOR DI SINI - Sebelum tombol-tombol */}
+       {/* Indikator Deteksi Dokumen - Menggunakan 3 kolom penuh */}
+       {/* <div className="col-span-3 mb-2">
+         <div className={`flex items-center justify-between gap-4 px-4 py-3 rounded-sm border-2 ${
+           isDocumentDetected 
+             ? 'border-emerald-500 bg-emerald-500/10 text-emerald-400' 
+             : isPollingActive 
+               ? 'border-amber-500 bg-amber-500/10 text-amber-400' 
+               : 'border-zinc-600 bg-zinc-800/30 text-zinc-500'
+         }`}>
+           <div className="flex items-center gap-3">
+             {isDocumentDetected ? (
+               <>
+                 <CheckCircle size={18} />
+                 <span className="text-sm font-bold uppercase tracking-wider">Dokumen Terdeteksi</span>
+               </>
+             ) : isPollingActive ? (
+               <>
+                 <Loader2 size={18} className="animate-spin" />
+                 <span className="text-sm font-bold uppercase tracking-wider">Mendeteksi Dokumen...</span>
+               </>
+             ) : (
+               <>
+                 <Scan size={18} />
+                 <span className="text-sm font-bold uppercase tracking-wider">Menunggu Deteksi</span>
+               </>
+             )}
+           </div>
+           
+           {isPollingActive && (
+             <div className="text-xs text-zinc-400 font-mono">
+               ⏱ Polling: setiap 10 detik
+             </div>
+           )} */}
+           
+           {/* Status tambahan jika dokumen terdeteksi */}
+           {/* {isDocumentDetected && isDataComplete && (
+             <div className="text-xs text-emerald-400 font-mono">
+               ✓ Data Lengkap
+             </div>
+           )}
+         </div>
+       </div> */}
+
+                    {isScannerActive && !isProcessing ? (
+                      <div className="col-span-3 py-2.5 text-center font-black text-[16px] uppercase text-emerald-400 border-2 border-emerald-500/30 bg-emerald-500/10 rounded-sm">
+                        <span className="animate-pulse">● SCANNER AKTIF - MENGAMBIL DATA...</span>
+                      </div>
+                    ) : isProcessing ? (
+                      <div className="col-span-3 py-2.5 text-center font-black text-[16px] uppercase text-[#00ffff] border-2 border-[#00ffff]/30 bg-[#00ffff]/10 rounded-sm">
+                        <Loader2 size={18} className="inline animate-spin mr-2" /> MEMPROSES DATA...
+                      </div>
+                    ) : (
+                      <div className="col-span-3 py-2.5 text-center font-black text-[16px] uppercase text-zinc-500 border-2 border-zinc-700/30 bg-zinc-900/50 rounded-sm">
+                        ⚡ TEKAN START UNTUK MEMULAI
+                      </div>
+                    )}
                    </>
                  ) : activeTab === 'reader' && (
                    <>
